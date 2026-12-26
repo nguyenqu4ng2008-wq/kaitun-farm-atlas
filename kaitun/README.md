@@ -130,10 +130,21 @@ luau-compile --null ..\kaitun_farm.lua
 
 ## Giới hạn xác minh
 
-- Đã kiểm tra tĩnh: `lune` sinh `src/types.luau` thành công; `darklua` bundle thành công (1 file, 709.515 bytes, 28 KLOC); `luau-compile --null` pass (829 KB bytecode).
-- SHA-256 của `kaitun_farm.lua`: `0204317C062F1C40DA8E10B74B98CC58CF17F2E5238FD2F6BD0538AC06E460F5`.
-- `luau-lsp analyze` trên 3 file mới chỉ báo các global đặc thù executor (`getgenv`, `gethui`) không có trong bộ definitions chung; toàn bộ source Atlas còn lại báo lỗi do thiếu definitions riêng của game (workspace fields, executor APIs) — đây là lỗi có sẵn của source gốc khi phân tích bằng definitions chung.
+- Đã kiểm tra tĩnh: `lune` sinh `src/types.luau` thành công; `darklua` bundle thành công (1 file, 713.410 bytes, 28 KLOC); `luau-compile --null` pass (834 KB bytecode). `kaitun_diag.lua` cũng pass `luau-compile --null`.
+- SHA-256 của `kaitun_farm.lua`: `2CD63D867A13572D7B9E047BA80351F906A0B95B4F0093F6D607C14A4EC0E5E0`.
+- `luau-lsp analyze` trên 3 file mới chỉ báo các global đặc thù executor (`getgenv`, `gethui`, `getconnections`, `hookfunction`, `getsenv`...) không có trong bộ definitions chung; toàn bộ source Atlas còn lại báo lỗi do thiếu definitions riêng của game (workspace fields, executor APIs) — đây là lỗi có sẵn của source gốc khi phân tích bằng definitions chung.
 - Chưa chạy thử trong Roblox/executor thật; hành vi runtime phụ thuộc phiên bản game và executor, chưa được xác minh.
+
+## Xử lý sự cố khi chạy trên Roblox thật
+
+1. **Không dùng link raw khi repo còn private** — repo private trả `404` cho `raw.githubusercontent.com`; hãy chạy file `kaitun_farm.lua` local hoặc chuyển repo sang Public.
+2. **Chạy sau khi đã vào game** — đợi nhân vật spawn, không chạy ở màn hình chờ/lobby.
+3. **Chạy `kaitun_diag.lua`** trong cùng executor để xem mục nào `FAIL`:
+   - thiếu hàm executor (`getconnections`, `hookfunction`, `newcclosure`, `restorefunction`, `getsenv`, `getrenv`, `getthreadidentity`, `setthreadidentity`, `loadstring`, `debug.getupvalues`, `debug.setupvalue`...): executor không đủ hỗ trợ;
+   - thiếu `PlayerGui/ScreenGui/NPC`, `MinigameLayer`, `Camera/Controllers/NPC`: chạy sai thời điểm hoặc game đổi cấu trúc;
+   - `Events.*` / `NPC.ButtonOverlay.MouseButton1Click` không có connection `[1]`: executor không thấy connection hoặc game đã update;
+   - upvalue `LocalPlanters` / `ClientStatCache` sai kiểu: source Atlas đã lệch với phiên bản game hiện tại.
+4. **Bản `kaitun.luau` mới** tự kiểm tra hàm executor, chờ các đường dẫn UI game và báo lỗi khởi động qua `warn` + thông báo CoreGui thay vì dừng im lặng. Nếu vẫn lỗi, thông báo sẽ ghi rõ stage và traceback.
 
 ## Giấy phép
 
