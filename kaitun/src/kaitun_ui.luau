@@ -1,27 +1,34 @@
--- Minimal HUD, console and notification stubs for the standalone kaitun farm script.
+-- Polished tabbed HUD, console and notifications for Kaitun A-Z.
 -- Derived from the Atlas BSS UI interfaces (AGPL-3.0-only).
 
 local Services = require("@s/services")
 local State = require("@s/state")
 local Config = require("@s/core/config")
+local Progression = require("@s/kaitun_progression")
+local Quests = require("@s/kaitun_quests")
+local Movement = require("@s/kaitun_movement")
+local Perf = require("@s/kaitun_perf")
 
 local raw_print = print
 local raw_warn = warn
 
-local COLORS = {
-	Background = Color3.fromRGB(17, 21, 27),
-	Panel = Color3.fromRGB(30, 37, 47),
-	Accent = Color3.fromRGB(74, 190, 120),
-	AccentOff = Color3.fromRGB(232, 178, 62),
-	Text = Color3.fromRGB(240, 244, 248),
-	Muted = Color3.fromRGB(158, 172, 188),
-	Error = Color3.fromRGB(236, 92, 92),
-	Warning = Color3.fromRGB(240, 192, 72),
-	Success = Color3.fromRGB(86, 204, 134),
-	Info = Color3.fromRGB(96, 165, 250),
+local THEME = {
+	Background = Color3.fromRGB(12, 17, 28),
+	Panel = Color3.fromRGB(20, 28, 44),
+	Card = Color3.fromRGB(28, 39, 60),
+	Hover = Color3.fromRGB(38, 53, 80),
+	Stroke = Color3.fromRGB(55, 74, 106),
+	Accent = Color3.fromRGB(62, 165, 255),
+	Accent2 = Color3.fromRGB(88, 220, 190),
+	AccentOff = Color3.fromRGB(240, 181, 72),
+	Text = Color3.fromRGB(238, 245, 255),
+	Muted = Color3.fromRGB(146, 166, 196),
+	Error = Color3.fromRGB(244, 96, 106),
+	Warning = Color3.fromRGB(246, 194, 76),
+	Success = Color3.fromRGB(86, 214, 148),
 }
 
-local function join_args(...)
+local function join_args(...: any): string
 	local parts = {}
 	for i = 1, select("#", ...) do
 		parts[i] = tostring(select(i, ...))
@@ -31,13 +38,98 @@ end
 
 local function accent_for(kind: string?): Color3
 	if kind == "error" then
-		return COLORS.Error
+		return THEME.Error
 	elseif kind == "warning" then
-		return COLORS.Warning
+		return THEME.Warning
 	elseif kind == "success" then
-		return COLORS.Success
+		return THEME.Success
 	end
-	return COLORS.Info
+	return THEME.Accent
+end
+
+local function make(class: string, props: { [string]: any }?): any
+	local instance: any = Instance.new(class)
+	if props then
+		for key, value in props do
+			instance[key] = value
+		end
+	end
+	return instance
+end
+
+local function corner(parent: Instance, radius: number)
+	make("UICorner", { CornerRadius = UDim.new(0, radius), Parent = parent })
+end
+
+local function stroke(parent: Instance, color: Color3, thickness: number?, transparency: number?)
+	make("UIStroke", {
+		Color = color,
+		Thickness = thickness or 1,
+		Transparency = transparency or 0,
+		Parent = parent,
+	})
+end
+
+local function label(parent: Instance, text: string, size: UDim2, position: UDim2, props: { [string]: any }?): TextLabel
+	local properties: { [string]: any } = {
+		Name = "Label",
+		BackgroundTransparency = 1,
+		Position = position,
+		Size = size,
+		Font = Enum.Font.Gotham,
+		TextSize = 12,
+		TextColor3 = THEME.Text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = text,
+		Parent = parent,
+	}
+	if props then
+		for key, value in props do
+			properties[key] = value
+		end
+	end
+	return make("TextLabel", properties)
+end
+
+local function set_button_color(btn: TextButton, color: Color3)
+	btn.BackgroundColor3 = color
+	btn:SetAttribute("BaseColor", color)
+end
+
+local function button(
+	parent: Instance,
+	text: string,
+	size: UDim2,
+	position: UDim2,
+	callback: () -> (),
+	bg: Color3?,
+	text_color: Color3?
+): TextButton
+	local btn = make("TextButton", {
+		Name = text,
+		BackgroundTransparency = 0,
+		BackgroundColor3 = bg or THEME.Card,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Position = position,
+		Size = size,
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+		TextColor3 = text_color or THEME.Text,
+		Text = text,
+		Parent = parent,
+	})
+	set_button_color(btn, bg or THEME.Card)
+	corner(btn, 8)
+	stroke(btn, THEME.Stroke, 1, 0.35)
+	btn.MouseEnter:Connect(function()
+		btn.BackgroundColor3 = THEME.Hover
+	end)
+	btn.MouseLeave:Connect(function()
+		btn.BackgroundColor3 = (btn:GetAttribute("BaseColor") :: Color3?) or THEME.Card
+	end)
+	btn.Activated:Connect(callback)
+	return btn
 end
 
 return function()
@@ -65,106 +157,122 @@ return function()
 		old:Destroy()
 	end
 
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "KaitunFarmHud"
-	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = true
-	gui.DisplayOrder = 1000
-	gui.Parent = target
+	local gui = make("ScreenGui", {
+		Name = "KaitunFarmHud",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true,
+		DisplayOrder = 1000,
+		Parent = target,
+	})
 
-	local hud = Instance.new("Frame")
-	hud.Name = "Hud"
-	hud.Position = UDim2.fromOffset(16, 16)
-	hud.Size = UDim2.fromOffset(310, 88)
-	hud.BackgroundColor3 = COLORS.Background
-	hud.BackgroundTransparency = 0.06
-	hud.BorderSizePixel = 0
-	hud.Active = true
-	hud.Parent = gui
+	-- Main window
+	local window = make("Frame", {
+		Name = "Window",
+		Position = UDim2.fromOffset(18, 18),
+		Size = UDim2.fromOffset(390, 468),
+		BackgroundColor3 = THEME.Background,
+		BackgroundTransparency = 0.04,
+		BorderSizePixel = 0,
+		Active = true,
+		Draggable = false,
+		Parent = gui,
+	})
+	corner(window, 14)
+	stroke(window, THEME.Stroke, 1.4, 0.15)
 
-	local hud_corner = Instance.new("UICorner")
-	hud_corner.CornerRadius = UDim.new(0, 10)
-	hud_corner.Parent = hud
+	local top_glow = make("Frame", {
+		Name = "TopGlow",
+		BackgroundColor3 = THEME.Accent,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 0, 3),
+		Parent = window,
+	})
+	corner(top_glow, 2)
 
-	local hud_stroke = Instance.new("UIStroke")
-	hud_stroke.Color = COLORS.Panel
-	hud_stroke.Thickness = 1.2
-	hud_stroke.Parent = hud
+	-- Header
+	local header = make("Frame", {
+		Name = "Header",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 56),
+		Parent = window,
+	})
 
-	local title = Instance.new("TextLabel")
-	title.Name = "Title"
-	title.BackgroundTransparency = 1
-	title.Position = UDim2.fromOffset(12, 8)
-	title.Size = UDim2.new(1, -90, 0, 20)
-	title.Font = Enum.Font.GothamBold
-	title.TextSize = 13
-	title.TextColor3 = COLORS.Text
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.Text = "KAITUN FARM"
-	title.Parent = hud
+	local badge = make("Frame", {
+		Name = "Badge",
+		Position = UDim2.fromOffset(14, 12),
+		Size = UDim2.fromOffset(34, 34),
+		BackgroundColor3 = THEME.Accent,
+		BorderSizePixel = 0,
+		Parent = header,
+	})
+	corner(badge, 10)
+	label(badge, "K", UDim2.fromScale(1, 1), UDim2.fromScale(0, 0), {
+		Font = Enum.Font.GothamBlack,
+		TextSize = 20,
+		TextColor3 = THEME.Background,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
+	})
 
-	local pause_button = Instance.new("TextButton")
-	pause_button.Name = "Pause"
-	pause_button.AnchorPoint = Vector2.new(1, 0)
-	pause_button.Position = UDim2.new(1, -10, 0, 7)
-	pause_button.Size = UDim2.fromOffset(66, 22)
-	pause_button.BackgroundColor3 = COLORS.Accent
-	pause_button.BorderSizePixel = 0
-	pause_button.AutoButtonColor = true
-	pause_button.Font = Enum.Font.GothamBold
-	pause_button.TextSize = 11
-	pause_button.TextColor3 = COLORS.Background
-	pause_button.Text = "Pause"
-	pause_button.Parent = hud
+	label(header, "KAITUN A-Z", UDim2.fromOffset(160, 20), UDim2.fromOffset(58, 11), {
+		Font = Enum.Font.GothamBold,
+		TextSize = 15,
+	})
+	label(header, "Blue Team Full Autopilot", UDim2.fromOffset(210, 16), UDim2.fromOffset(58, 31), {
+		TextSize = 10,
+		TextColor3 = THEME.Muted,
+	})
 
-	local pause_corner = Instance.new("UICorner")
-	pause_corner.CornerRadius = UDim.new(0, 6)
-	pause_corner.Parent = pause_button
+	local status_pill = make("Frame", {
+		Name = "StatusPill",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -76, 0, 16),
+		Size = UDim2.fromOffset(60, 24),
+		BackgroundColor3 = THEME.Card,
+		BorderSizePixel = 0,
+		Parent = header,
+	})
+	corner(status_pill, 12)
+	local status_dot = make("Frame", {
+		Name = "Dot",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.fromOffset(8, 0),
+		Size = UDim2.fromOffset(8, 8),
+		BackgroundColor3 = THEME.Success,
+		BorderSizePixel = 0,
+		Parent = status_pill,
+	})
+	corner(status_dot, 4)
+	local status_text = label(status_pill, "LIVE", UDim2.new(1, -22, 1, 0), UDim2.fromOffset(18, 0), {
+		Font = Enum.Font.GothamBold,
+		TextSize = 10,
+		TextColor3 = THEME.Success,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
+	})
 
-	local status_label = Instance.new("TextLabel")
-	status_label.Name = "Status"
-	status_label.BackgroundTransparency = 1
-	status_label.Position = UDim2.fromOffset(12, 31)
-	status_label.Size = UDim2.new(1, -24, 0, 20)
-	status_label.Font = Enum.Font.GothamMedium
-	status_label.TextSize = 13
-	status_label.TextColor3 = COLORS.Text
-	status_label.TextXAlignment = Enum.TextXAlignment.Left
-	status_label.TextTruncate = Enum.TextTruncate.AtEnd
-	status_label.Text = "Starting..."
-	status_label.Parent = hud
+	local body: Frame
+	local _collapse_btn = button(header, "-", UDim2.fromOffset(28, 28), UDim2.new(1, -36, 0, 14), function()
+		window.Size = if window.Size.Y.Offset > 100 then UDim2.fromOffset(390, 56) else UDim2.fromOffset(390, 468)
+		body.Visible = window.Size.Y.Offset > 100
+	end, THEME.Card, THEME.Muted)
 
-	local detail_label = Instance.new("TextLabel")
-	detail_label.Name = "Detail"
-	detail_label.BackgroundTransparency = 1
-	detail_label.Position = UDim2.fromOffset(12, 54)
-	detail_label.Size = UDim2.new(1, -24, 0, 26)
-	detail_label.Font = Enum.Font.Gotham
-	detail_label.TextSize = 11
-	detail_label.TextColor3 = COLORS.Muted
-	detail_label.TextXAlignment = Enum.TextXAlignment.Left
-	detail_label.TextYAlignment = Enum.TextYAlignment.Top
-	detail_label.TextWrapped = true
-	detail_label.TextTruncate = Enum.TextTruncate.AtEnd
-	detail_label.Text = ""
-	detail_label.Parent = hud
-
-	-- Dragging by the title area.
+	-- Drag by header
 	do
 		local dragging = false
 		local drag_start: Vector3? = nil
 		local start_pos: UDim2? = nil
 		local UserInputService = Services.UserInputService
 
-		title.InputBegan:Connect(function(input)
+		header.InputBegan:Connect(function(input)
 			if
 				input.UserInputType == Enum.UserInputType.MouseButton1
 				or input.UserInputType == Enum.UserInputType.Touch
 			then
 				dragging = true
 				drag_start = input.Position
-				start_pos = hud.Position
-
+				start_pos = window.Position
 				input.Changed:Connect(function()
 					if input.UserInputState == Enum.UserInputState.End then
 						dragging = false
@@ -184,7 +292,7 @@ return function()
 				)
 			then
 				local delta = input.Position - drag_start
-				hud.Position = UDim2.new(
+				window.Position = UDim2.new(
 					start_pos.X.Scale,
 					start_pos.X.Offset + delta.X,
 					start_pos.Y.Scale,
@@ -194,49 +302,309 @@ return function()
 		end)
 	end
 
-	local last_status = "Starting..."
-	local last_detail = ""
-	local last_detail_kind = "log"
-	local last_detail_at = 0
+	body = make("Frame", {
+		Name = "Body",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(0, 56),
+		Size = UDim2.new(1, 0, 1, -56),
+		Parent = window,
+	})
 
-	local function set_detail(text: string, kind: string)
-		last_detail = text
-		last_detail_kind = kind
-		last_detail_at = os.clock()
+	-- Tabs
+	local tab_names = { "Home", "Quests", "Blue A-Z", "Move", "Perf", "Logs" }
+	local tab_buttons: { [string]: TextButton } = {}
+	local tab_frames: { [string]: Frame } = {}
+	local tab_bar = make("Frame", {
+		Name = "TabBar",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(12, 8),
+		Size = UDim2.new(1, -24, 0, 30),
+		Parent = body,
+	})
+	local _tab_layout = make("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		Padding = UDim.new(0, 5),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = tab_bar,
+	})
+
+	local active_tab = "Home"
+	local function select_tab(name: string)
+		active_tab = name
+		for tab_name, btn in tab_buttons do
+			local selected = tab_name == name
+			set_button_color(btn, if selected then THEME.Accent else THEME.Panel)
+			btn.TextColor3 = if selected then THEME.Background else THEME.Muted
+		end
+		for tab_name, frame in tab_frames do
+			frame.Visible = tab_name == name
+		end
 	end
 
-	local function is_running(): boolean
-		return State.Active ~= false and Config.State.autofarm == true
+	for index, name in tab_names do
+		local btn = make("TextButton", {
+			Name = name,
+			BackgroundColor3 = THEME.Panel,
+			BorderSizePixel = 0,
+			AutoButtonColor = false,
+			Font = Enum.Font.GothamBold,
+			TextSize = 11,
+			TextColor3 = THEME.Muted,
+			Text = name,
+			LayoutOrder = index,
+			Size = UDim2.new(0, 56, 0, 28),
+			Parent = tab_bar,
+		})
+		corner(btn, 8)
+		btn.Activated:Connect(function()
+			select_tab(name)
+		end)
+		tab_buttons[name] = btn
+
+		local page = make("ScrollingFrame", {
+			Name = name .. "Page",
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Position = UDim2.fromOffset(12, 46),
+			Size = UDim2.new(1, -24, 1, -58),
+			ScrollBarThickness = 4,
+			ScrollBarImageColor3 = THEME.Stroke,
+			AutomaticCanvasSize = Enum.AutomaticSize.Y,
+			CanvasSize = UDim2.new(),
+			Visible = name == active_tab,
+			Parent = body,
+		})
+		make("UIListLayout", {
+			Padding = UDim.new(0, 8),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Parent = page,
+		})
+		tab_frames[name] = page
+	end
+	select_tab(active_tab)
+
+	local function card(parent: Instance, title: string, height: number): Frame
+		local frame = make("Frame", {
+			Name = title,
+			BackgroundColor3 = THEME.Panel,
+			BorderSizePixel = 0,
+			Size = UDim2.new(1, 0, 0, height),
+			Parent = parent,
+		})
+		corner(frame, 10)
+		stroke(frame, THEME.Stroke, 1, 0.45)
+		label(frame, title, UDim2.new(1, -20, 0, 18), UDim2.fromOffset(12, 9), {
+			Font = Enum.Font.GothamBold,
+			TextSize = 11,
+			TextColor3 = THEME.Accent2,
+		})
+		return frame
 	end
 
-	pause_button.Activated:Connect(function()
+	local function toggle_row(
+		parent: Instance,
+		text: string,
+		key: string,
+		on_change: ((boolean) -> ())?,
+		layout_order: number?
+	): Frame
+		local row = make("Frame", {
+			Name = key,
+			BackgroundColor3 = THEME.Card,
+			BorderSizePixel = 0,
+			Size = UDim2.new(1, 0, 0, 36),
+			LayoutOrder = layout_order or 0,
+			Parent = parent,
+		})
+		corner(row, 8)
+		label(row, text, UDim2.new(1, -72, 1, 0), UDim2.fromOffset(12, 0), {
+			TextSize = 12,
+			TextYAlignment = Enum.TextYAlignment.Center,
+		})
+
+		local switch = make("TextButton", {
+			Name = "Switch",
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -10, 0.5, 0),
+			Size = UDim2.fromOffset(48, 22),
+			BackgroundColor3 = THEME.Stroke,
+			BorderSizePixel = 0,
+			AutoButtonColor = false,
+			Font = Enum.Font.GothamBold,
+			TextSize = 10,
+			TextColor3 = THEME.Text,
+			Parent = row,
+		})
+		corner(switch, 11)
+
+		local function refresh()
+			local enabled = Config.Values[key] == true
+			switch.BackgroundColor3 = if enabled then THEME.Accent else THEME.Stroke
+			switch.Text = if enabled then "ON" else "OFF"
+		end
+
+		switch.Activated:Connect(function()
+			local state = Config.Values
+			local enabled = state[key] == true
+			local next_value = not enabled
+			state[key] = next_value
+			Config.RunAction(key, next_value, enabled)
+			refresh()
+			if on_change then
+				on_change(next_value)
+			end
+		end)
+		refresh()
+
+		Config.Subscribe(key, function()
+			refresh()
+		end)
+		return row
+	end
+
+	-- HOME PAGE
+	local home = tab_frames.Home
+	local overview = card(home, "LIVE OVERVIEW", 126)
+	local stage_label = label(overview, "Stage 1: Starter", UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 34), {
+		Font = Enum.Font.GothamBold,
+		TextSize = 14,
+		TextColor3 = THEME.Text,
+	})
+	local info_label = label(overview, "", UDim2.new(1, -24, 0, 64), UDim2.fromOffset(12, 58), {
+		TextSize = 11,
+		TextColor3 = THEME.Muted,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+	})
+
+	local controls = card(home, "CONTROLS", 92)
+	local pause_btn = button(controls, "PAUSE", UDim2.fromOffset(110, 32), UDim2.fromOffset(12, 36), function()
 		local was_running = Config.State.autofarm == true
 		local next_value = not was_running
 		Config.State.autofarm = next_value
 		Config.RunAction("autofarm", next_value, was_running)
-
-		last_status = if next_value then "Resuming farm..." else "Paused"
 		raw_print(`[KaitunFarm] autofarm = {next_value}`)
-	end)
+	end, THEME.Success, THEME.Background)
 
-	-- Notifications (top right).
-	local toast_frame = Instance.new("Frame")
-	toast_frame.Name = "Notifications"
-	toast_frame.AnchorPoint = Vector2.new(1, 0)
-	toast_frame.Position = UDim2.new(1, -16, 0, 16)
-	toast_frame.Size = UDim2.fromOffset(320, 0)
-	toast_frame.AutomaticSize = Enum.AutomaticSize.Y
-	toast_frame.BackgroundTransparency = 1
-	toast_frame.Parent = gui
+	button(controls, "RUN A-Z NOW", UDim2.fromOffset(110, 32), UDim2.fromOffset(132, 36), function()
+		Quests.Tick()
+		Progression.Tick()
+	end, THEME.Accent, THEME.Background)
 
-	local toast_layout = Instance.new("UIListLayout")
-	toast_layout.Padding = UDim.new(0, 8)
-	toast_layout.SortOrder = Enum.SortOrder.LayoutOrder
-	toast_layout.Parent = toast_frame
+	button(controls, "STOP FLIGHT", UDim2.fromOffset(110, 32), UDim2.fromOffset(252, 36), function()
+		Movement.Stop()
+	end, THEME.Card, THEME.Text)
+
+	toggle_row(home, "A-Z Autopilot Master", "az_enabled", nil, 3)
+
+	-- QUESTS PAGE
+	local quests_page = tab_frames.Quests
+	toggle_row(quests_page, "Auto Quest Driver", "az_quests", nil, 1)
+	toggle_row(quests_page, "Auto Accept / Turn In", "az_quest_claim", nil, 2)
+	toggle_row(quests_page, "Auto Select Quest Field", "az_quest_field", nil, 3)
+	toggle_row(quests_page, "Auto Field By Bee Count", "az_field_auto", nil, 4)
+	toggle_row(quests_page, "Keep Polar Bear Quest", "az_polar", nil, 5)
+	local quest_card = card(quests_page, "ACTIVE QUESTS", 150)
+	local quest_info = label(quest_card, "", UDim2.new(1, -24, 1, -34), UDim2.fromOffset(12, 30), {
+		TextSize = 11,
+		TextColor3 = THEME.Muted,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+	})
+
+	-- BLUE A-Z PAGE
+	local az_page = tab_frames["Blue A-Z"]
+	toggle_row(az_page, "Auto Buy & Equip Gear", "az_gear", nil, 1)
+	toggle_row(az_page, "Redeem Starter Codes", "az_promo", nil, 2)
+	toggle_row(az_page, "Auto Feed Basic Treats", "az_bee_level", nil, 3)
+	local reserve_card = card(az_page, "RESOURCE PROTECTION", 160)
+	local reserve_label = label(reserve_card, "", UDim2.new(1, -24, 1, -34), UDim2.fromOffset(12, 30), {
+		TextSize = 11,
+		TextColor3 = THEME.Muted,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+	})
+
+	-- MOVE PAGE
+	local move_page = tab_frames.Move
+	toggle_row(move_page, "Fly Through Objects", "az_flight", function(enabled)
+		if not enabled then
+			Movement.Stop()
+		end
+	end, 1)
+	toggle_row(move_page, "Noclip While Traveling", "az_noclip", nil, 2)
+	toggle_row(move_page, "Always Fly (WASD)", "az_flight_always", function(enabled)
+		Movement.SetFlight(enabled)
+	end, 3)
+	local move_card = card(move_page, "FLIGHT CONTROL", 96)
+	button(move_card, "TOGGLE FLY", UDim2.fromOffset(108, 30), UDim2.fromOffset(12, 38), function()
+		Movement.SetFlight(not Movement.IsFlying())
+	end, THEME.Accent, THEME.Background)
+	button(move_card, "TOGGLE NOCLIP", UDim2.fromOffset(120, 30), UDim2.fromOffset(130, 38), function()
+		Movement.SetNoclip(not Movement.IsNoclipping())
+	end, THEME.Card, THEME.Text)
+	local move_hint = label(move_card, "", UDim2.new(1, -24, 0, 16), UDim2.fromOffset(12, 74), {
+		TextSize = 10,
+		TextColor3 = THEME.Muted,
+	})
+
+	-- PERF PAGE
+	local perf_page = tab_frames.Perf
+	local perf_card = card(perf_page, "PERFORMANCE PROFILE", 130)
+	local perf_buttons: { [string]: TextButton } = {}
+	for index, name in { "Off", "Balanced", "Max FPS" } do
+		local btn = button(perf_card, name, UDim2.fromOffset(108, 32), UDim2.fromOffset(12 + (index - 1) * 116, 40), function()
+			Perf.Apply(name)
+			local notify = State.Notify
+			if notify then
+				notify("Kaitun A-Z", `Performance: {name}`, { Type = "success" })
+			end
+		end, THEME.Card, THEME.Text)
+		perf_buttons[name] = btn
+	end
+	local perf_hint = label(perf_card, "Balanced hides decorations/balloons. Max FPS hides particles, tokens, bees & UI effects.", UDim2.new(1, -24, 0, 38), UDim2.fromOffset(12, 82), {
+		TextSize = 10,
+		TextColor3 = THEME.Muted,
+		TextWrapped = true,
+	})
+
+	-- LOGS PAGE
+	local logs_page = tab_frames.Logs
+	local log_card = card(logs_page, "ACTIVITY LOG", 320)
+	local log_label = label(log_card, "", UDim2.new(1, -24, 1, -36), UDim2.fromOffset(12, 30), {
+		TextSize = 10,
+		TextColor3 = THEME.Muted,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		Font = Enum.Font.Code,
+	})
+
+	local log_lines: { string } = {}
+	local function push_log(text: string)
+		table.insert(log_lines, 1, text)
+		while #log_lines > 28 do
+			table.remove(log_lines)
+		end
+	end
+
+	-- Notifications (top right)
+	local toast_frame = make("Frame", {
+		Name = "Notifications",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -16, 0, 16),
+		Size = UDim2.fromOffset(320, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		Parent = gui,
+	})
+	local _toast_layout = make("UIListLayout", {
+		Padding = UDim.new(0, 8),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = toast_frame,
+	})
 
 	local toast_order = 0
 	local toast_cards: { Frame } = {}
-
 	local function remove_card(card: Frame)
 		local index = table.find(toast_cards, card)
 		if index then
@@ -252,66 +620,50 @@ return function()
 		if not gui.Parent then
 			return nil
 		end
-
 		local kind = if options and options.Type then options.Type else "info"
 		local accent = accent_for(kind)
 		toast_order += 1
 
-		local card = Instance.new("Frame")
-		card.Name = `Toast{toast_order}`
-		card.LayoutOrder = toast_order
-		card.Size = UDim2.fromOffset(320, 62)
-		card.BackgroundColor3 = COLORS.Panel
-		card.BorderSizePixel = 0
-		card.Parent = toast_frame
+		local card = make("Frame", {
+			Name = `Toast{toast_order}`,
+			LayoutOrder = toast_order,
+			Size = UDim2.fromOffset(320, 64),
+			BackgroundColor3 = THEME.Panel,
+			BorderSizePixel = 0,
+			Parent = toast_frame,
+		})
+		corner(card, 10)
+		stroke(card, THEME.Stroke, 1, 0.4)
 
-		local card_corner = Instance.new("UICorner")
-		card_corner.CornerRadius = UDim.new(0, 8)
-		card_corner.Parent = card
+		local _bar = make("Frame", {
+			Name = "Accent",
+			Size = UDim2.new(0, 4, 1, 0),
+			BackgroundColor3 = accent,
+			BorderSizePixel = 0,
+			Parent = card,
+		})
 
-		local bar = Instance.new("Frame")
-		bar.Name = "Accent"
-		bar.Size = UDim2.new(0, 4, 1, 0)
-		bar.BackgroundColor3 = accent
-		bar.BorderSizePixel = 0
-		bar.Parent = card
-
-		local toast_title = Instance.new("TextLabel")
-		toast_title.BackgroundTransparency = 1
-		toast_title.Position = UDim2.fromOffset(14, 7)
-		toast_title.Size = UDim2.new(1, -48, 0, 18)
-		toast_title.Font = Enum.Font.GothamBold
-		toast_title.TextSize = 12
-		toast_title.TextColor3 = COLORS.Text
-		toast_title.TextXAlignment = Enum.TextXAlignment.Left
-		toast_title.TextTruncate = Enum.TextTruncate.AtEnd
-		toast_title.Text = tostring(title_text)
-		toast_title.Parent = card
-
-		local toast_desc = Instance.new("TextLabel")
-		toast_desc.BackgroundTransparency = 1
-		toast_desc.Position = UDim2.fromOffset(14, 27)
-		toast_desc.Size = UDim2.new(1, -24, 0, 28)
-		toast_desc.Font = Enum.Font.Gotham
-		toast_desc.TextSize = 11
-		toast_desc.TextColor3 = COLORS.Muted
-		toast_desc.TextXAlignment = Enum.TextXAlignment.Left
-		toast_desc.TextYAlignment = Enum.TextYAlignment.Top
-		toast_desc.TextWrapped = true
-		toast_desc.TextTruncate = Enum.TextTruncate.AtEnd
-		toast_desc.Text = tostring(description_text)
-		toast_desc.Parent = card
-
-		local close = Instance.new("TextButton")
-		close.BackgroundTransparency = 1
-		close.AnchorPoint = Vector2.new(1, 0)
-		close.Position = UDim2.new(1, -6, 0, 4)
-		close.Size = UDim2.fromOffset(24, 20)
-		close.Font = Enum.Font.GothamBold
-		close.TextSize = 12
-		close.TextColor3 = COLORS.Muted
-		close.Text = "x"
-		close.Parent = card
+		label(card, tostring(title_text), UDim2.new(1, -46, 0, 18), UDim2.fromOffset(14, 8), {
+			Font = Enum.Font.GothamBold,
+			TextSize = 12,
+		})
+		label(card, tostring(description_text), UDim2.new(1, -26, 0, 30), UDim2.fromOffset(14, 28), {
+			TextSize = 11,
+			TextColor3 = THEME.Muted,
+			TextWrapped = true,
+			TextYAlignment = Enum.TextYAlignment.Top,
+		})
+		local close = make("TextButton", {
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -6, 0, 4),
+			Size = UDim2.fromOffset(24, 20),
+			Font = Enum.Font.GothamBold,
+			TextSize = 12,
+			TextColor3 = THEME.Muted,
+			Text = "x",
+			Parent = card,
+		})
 
 		local dismissed = false
 		local function dismiss()
@@ -322,49 +674,45 @@ return function()
 			remove_card(card)
 			card:Destroy()
 		end
-
 		close.Activated:Connect(dismiss)
 		table.insert(toast_cards, card)
-
 		while #toast_cards > 4 do
 			local oldest = table.remove(toast_cards, 1)
 			if oldest then
 				oldest:Destroy()
 			end
 		end
-
 		if not (options and options.Persistent) then
 			task.delay(4, dismiss)
 		end
-
 		return dismiss
 	end
 
 	local console = {
-		Status = function(_ignore: unknown, ...: unknown)
+		Status = function(_ignore: any, ...: any)
 			local text = join_args(...)
 			if text ~= "" then
-				last_status = text
+				push_log(`[STATUS] {text}`)
 			end
 		end,
-		Log = function(...: unknown)
+		Log = function(...: any)
 			local text = join_args(...)
-			set_detail(text, "log")
+			push_log(text)
 			raw_print("[KaitunFarm]", text)
 		end,
-		Warn = function(...: unknown)
+		Warn = function(...: any)
 			local text = join_args(...)
-			set_detail(text, "warn")
+			push_log(`[WARN] {text}`)
 			raw_warn("[KaitunFarm]", text)
 		end,
-		Error = function(...: unknown)
+		Error = function(...: any)
 			local text = join_args(...)
-			set_detail(text, "error")
+			push_log(`[ERROR] {text}`)
 			raw_warn("[KaitunFarm][ERROR]", text)
 		end,
-		Table = function(...: unknown)
+		Table = function(...: any)
 			local text = join_args(...)
-			set_detail(text, "log")
+			push_log(text)
 			raw_print("[KaitunFarm]", text)
 		end,
 		Toggle = function() end,
@@ -375,34 +723,53 @@ return function()
 
 	task.spawn(function()
 		while gui.Parent do
+			local state = Progression.GetStatus()
 			local field_name = tostring(Config.State.field or "?")
-			if is_running() then
-				status_label.Text = if last_status ~= "" then last_status else `Farming {field_name}`
-				status_label.TextColor3 = COLORS.Text
-				pause_button.Text = "Pause"
-				pause_button.BackgroundColor3 = COLORS.Accent
-			else
-				status_label.Text = "Paused - pressing Pause resumes farming"
-				status_label.TextColor3 = COLORS.Warning
-				pause_button.Text = "Resume"
-				pause_button.BackgroundColor3 = COLORS.AccentOff
-			end
+			local next_gear = state.NextGear or "All guide gear owned"
+			local running = State.Active ~= false and Config.State.autofarm == true
 
-			if last_detail ~= "" and os.clock() - last_detail_at < 6 then
-				detail_label.Text = last_detail
-				if last_detail_kind == "error" then
-					detail_label.TextColor3 = COLORS.Error
-				elseif last_detail_kind == "warn" then
-					detail_label.TextColor3 = COLORS.Warning
-				else
-					detail_label.TextColor3 = COLORS.Muted
-				end
-			else
-				detail_label.Text = `Field: {field_name}  |  Powered by Atlas BSS source`
-				detail_label.TextColor3 = COLORS.Muted
-			end
+			stage_label.Text = tostring(state.StageLabel)
+			info_label.Text = `Bees: {state.Bees}  |  Active Quests: {#state.ActiveQuests}\nField: {field_name}\nNext Gear: {next_gear}\nCodes: {state.PromoRedeemed}/{#Progression.PromoCodes}`
 
-			task.wait(0.2)
+			status_pill.BackgroundColor3 = if running then THEME.Card else THEME.Panel
+			status_dot.BackgroundColor3 = if running then THEME.Success else THEME.AccentOff
+			status_text.TextColor3 = if running then THEME.Success else THEME.AccentOff
+			status_text.Text = if running then "LIVE" else "PAUSED"
+			pause_btn.Text = if running then "PAUSE" else "RESUME"
+			set_button_color(pause_btn, if running then THEME.Success else THEME.AccentOff)
+
+			local npc, quest, action = Quests.NextAction()
+			quest_info.Text = if npc
+				then `Next: {action} "{quest or "?"}"\nNPC: {npc}\n\nActive:\n` .. table.concat(
+					(function()
+						local names = {}
+						for _, active in state.ActiveQuests do
+							table.insert(names, "* " .. tostring(active.Name))
+						end
+						return names
+					end)(),
+					"\n"
+				)
+				else "No pending quest actions. Farming automatically."
+
+			reserve_label.Text = "Never spent on gear/tickets:\n" .. table.concat(Progression.ProtectedResources, ", ")
+				.. "\n\nGear: Diamond Mask -> Petal Belt/Wand -> Tide Popper.\nNectar: Comforting + Motivating. Never buy tickets/gumdrops/stingers with tickets."
+
+			move_hint.Text = if Movement.IsFlying()
+				then "Flying (noclip active while traveling)"
+				else "Flight engages automatically for NPC/shop travel."
+
+			for name, btn in perf_buttons do
+				local selected = Config.Values.az_performance == name
+				set_button_color(btn, if selected then THEME.Accent else THEME.Card)
+				btn.TextColor3 = if selected then THEME.Background else THEME.Text
+			end
+			perf_hint.Text = "Current: " .. tostring(Config.Values.az_performance or "Off") .. "\n"
+				.. "Balanced hides decorations/balloons. Max FPS hides particles, tokens, bees & UI effects."
+
+			log_label.Text = table.concat(log_lines, "\n")
+
+			task.wait((Config.Values.az_ui_refresh :: number?) or 0.25)
 		end
 	end)
 

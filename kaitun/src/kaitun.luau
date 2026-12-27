@@ -416,19 +416,23 @@ local boot_result = table.pack(xpcall(function()
 
 	require("@s/tasks").Start()
 
+	local AZ = require("@s/kaitun_az")
+	AZ.Start()
+
 	_G.KaitunFarmRunning = true
 	_G.KaitunFarm = {
-		Version = "1.0.0",
+		Version = "2.0.0",
 		Config = Config,
 		State = State,
 		UI = UI,
+		AZ = AZ,
 	}
 
 	local start_notify = State.Notify
 	if start_notify then
 		start_notify(
-			"Kaitun Farm",
-			`Started | Field: {tostring(StateConfig.field)} | Pause with the HUD button or _G.KaitunFarm.Config.State.autofarm = false`,
+			"Kaitun A-Z",
+			`Autopilot started | Field: {tostring(StateConfig.field)} | Toggle features in the HUD or _G.KaitunFarm.AZ`,
 			{ Type = "success" }
 		)
 	end
